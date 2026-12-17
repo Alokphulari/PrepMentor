@@ -2,14 +2,17 @@ services:
   - type: web
     name: prepmentor-api
     runtime: node
+    region: oregon
+    plan: free
     buildCommand: npm ci --prefix backend
     startCommand: npm --prefix backend start
     healthCheckPath: /api/health
+    autoDeploy: true
     envVars:
+      - key: NODE_VERSION
+        value: "24"
       - key: NODE_ENV
         value: production
-      - key: NODE_VERSION
-        value: 24
       - key: CLIENT_ORIGIN
         sync: false
       - key: MONGODB_URI
@@ -40,11 +43,11 @@ services:
         sync: false
       - key: OPENAI_TTS_VOICE
         value: alloy
+      - key: GOOGLE_CLIENT_ID
+        sync: false
       - key: JUDGE0_BASE_URL
         sync: false
       - key: JUDGE0_API_KEY
         sync: false
       - key: JUDGE0_RAPIDAPI_HOST
-        sync: false
-      - key: GOOGLE_CLIENT_ID
         sync: false

@@ -35,5 +35,17 @@ jobs:
       - name: Install backend dependencies
         run: npm ci --prefix backend
 
-      - name: Run repository quality gate
-        run: npm run check
+      - name: Lint frontend
+        run: npm run lint --prefix frontend
+
+      - name: Test frontend
+        run: npm test --prefix frontend
+
+      - name: Check backend syntax
+        run: npm run check --prefix backend
+
+      - name: Test backend
+        run: npm test --prefix backend
+
+      - name: Build frontend
+        run: npm run build --prefix frontend

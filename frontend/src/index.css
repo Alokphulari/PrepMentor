@@ -150,6 +150,35 @@ a {
   backdrop-filter: blur(18px);
 }
 
+@media (max-width: 640px) {
+  .surface-card {
+    border-radius: 1.25rem;
+    padding: 1rem;
+  }
+
+  .placement-aptitude {
+    padding-left: 0.75rem !important;
+    padding-right: 0.75rem !important;
+  }
+
+  .placement-aptitude h1 {
+    font-size: 1.6rem !important;
+  }
+
+  .placement-aptitude h2 {
+    font-size: 1.15rem !important;
+  }
+
+  [role="timer"] {
+    padding: 0.55rem 0.7rem;
+    font-size: 0.75rem;
+  }
+
+  table {
+    min-width: 34rem;
+  }
+}
+
 .interactive-card {
   transition: transform 180ms ease, border-color 180ms ease,
     box-shadow 180ms ease;

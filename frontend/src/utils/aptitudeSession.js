@@ -64,6 +64,7 @@ export function normalizePlacementAptitudeSession(value, expectedLevel) {
 
   return {
     level: expectedLevel,
+    assessmentStartedAt: Number.isFinite(Number(source.assessmentStartedAt)) ? Number(source.assessmentStartedAt) : Date.now(),
     ...(remote ? { serverSessionId: source.serverSessionId } : {}),
     questions,
     questionIndex,

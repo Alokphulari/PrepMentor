@@ -356,6 +356,12 @@ export function createAppServer() {
   });
 }
 
+const vercelAppServer = createAppServer();
+
+export default function handler(request, response) {
+  vercelAppServer.emit("request", request, response);
+}
+
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   createAppServer().listen(port, () => {
     console.log(`PrepMentor API listening on http://localhost:${port}`);

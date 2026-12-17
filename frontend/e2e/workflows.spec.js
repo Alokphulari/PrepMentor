@@ -59,6 +59,17 @@ test("dashboard shows honest baseline and resume builder retains upload", async 
   await expect(page.getByRole("button", { name: "Upload and analyze" })).toBeDisabled();
   await expect(page.getByRole("button", { name: "Save draft" })).toBeVisible();
 });
+
+test("coding practice exposes the LeetCode section with filters and local progress", async ({ page }) => {
+  await page.goto("/coding-interview");
+  await expect(page.getByRole("heading", { name: "LeetCode practice" })).toBeVisible();
+  await expect(page.getByText("500 public algorithm questions", { exact: false })).toBeVisible();
+  await page.getByRole("textbox", { name: "Search LeetCode questions" }).fill("Running Sum");
+  const row = page.getByRole("article").filter({ hasText: "Running Sum of 1d Array" });
+  await expect(row).toBeVisible();
+  await row.getByRole("combobox", { name: "Status for Running Sum of 1d Array" }).selectOption("completed");
+  await expect(row.locator("span.font-bold.text-emerald-600")).toHaveText("Completed");
+});
 test("coding outage shows an error without a score or progress", async ({ page }) => {
   await page.route("**/api/code/submit", (route) => route.fulfill({ status: 503, json: { message: "Code execution is temporarily unavailable. No score was recorded." } }));
   await page.goto("/placement/coding");

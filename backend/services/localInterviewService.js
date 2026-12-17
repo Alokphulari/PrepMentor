@@ -1,11 +1,13 @@
 import { readFileSync } from "node:fs";
+import { createExpandedInterviewQuestions } from "../data/interviewQuestionExpansion.js";
 
-export const questionBank = JSON.parse(readFileSync(new URL("../data/interviewQuestions.json", import.meta.url), "utf8"));
+export const questionBank = [...JSON.parse(readFileSync(new URL("../data/interviewQuestions.json", import.meta.url), "utf8")), ...createExpandedInterviewQuestions()];
 const clamp = (number) => Math.max(0, Math.min(100, Math.round(number || 0)));
 const normalize = (value) => String(value || "").toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
 const levels = ["easy", "medium", "hard"];
 const behavioral = new Set(["HR", "Behavioral"]);
 const unique = (values) => [...new Set(values)];
+const recentOpeners = new Map();
 
 function overlaps(left, right) {
   const a = new Set(normalize(left).split(" "));
@@ -30,7 +32,10 @@ export function generateQuestion(config = {}, turns = []) {
   const focusAreas = (config.focusAreas || []).map(normalize);
   const role = normalize(config.role);
   const desiredBehavioral = config.interviewType === "Behavioral" || (config.interviewType === "Mixed" && turns.length % 4 === 3);
-  const available = questionBank.filter((item) => !turns.some((turn) => turn.id === item.id || overlaps(turn.question, item.question)));
+  const excludedQuestions = Array.isArray(config.excludedQuestions) ? config.excludedQuestions : [];
+  const configKey = JSON.stringify({ role: config.role || "", difficulty, interviewType: config.interviewType || "", focusAreas });
+  const lastOpener = turns.length ? null : recentOpeners.get(configKey);
+  const available = questionBank.filter((item) => !turns.some((turn) => turn.id === item.id || overlaps(turn.question, item.question)) && !excludedQuestions.some((previous) => overlaps(previous, item.question)) && (!lastOpener || item.question !== lastOpener));
   const usedCategories = (category) => turns.filter((turn) => turn.category === category).length;
   const rank = (item) => {
     const category = normalize(item.category);
@@ -44,12 +49,15 @@ export function generateQuestion(config = {}, turns = []) {
     return (behavioral.has(item.category) === desiredBehavioral ? 100 : 0) + (focus ? 25 : 0) +
       (roleMatch ? 12 : 0) + (item.difficulty === difficulty ? 16 : 0) - usedCategories(item.category) * 8;
   };
-  available.sort((a, b) => rank(b) - rank(a) || a.id.localeCompare(b.id));
-  // The bank has over 200 questions; sessions are capped at 20 turns.
-  const selected = available[0];
+  available.sort((a, b) => rank(b) - rank(a) || Math.random() - 0.5);
+  // The expanded bank has more than 1,200 questions; sessions are capped at 20 turns.
+  const topRank = available.length ? rank(available[0]) : -Infinity;
+  const topCandidates = available.filter((item) => rank(item) === topRank);
+  const selected = topCandidates[Math.floor(Math.random() * Math.max(1, topCandidates.length))];
   if (!selected) throw new Error("The local interview question bank is exhausted.");
   const followUp = previous?.answerEvaluation?.score < 40 && !previous.isFollowUp ? getFollowUpQuestion(previous, turns) : null;
   const question = followUp && !turns.some((turn) => overlaps(turn.question, followUp.question)) ? { ...followUp, difficulty: "easy" } : selected;
+  if (!turns.length) recentOpeners.set(configKey, question.question);
   return { ...question, focus: question.category, topic: question.category, source: "local", provider: "local", fallbackUsed: true, isFollowUp: Boolean(question.isFollowUp) };
 }
 

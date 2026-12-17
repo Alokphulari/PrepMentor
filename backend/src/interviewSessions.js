@@ -23,15 +23,18 @@ export function normalizeInterviewConfig(value = {}) {
     interviewType: ["Technical", "Behavioral", "Mixed"].includes(value.interviewType) ? value.interviewType : "Mixed",
     difficulty: ["easy", "medium", "hard"].includes(String(value.difficulty).toLowerCase()) ? value.difficulty.toLowerCase() : "medium",
     focusAreas: Array.isArray(value.focusAreas) ? value.focusAreas.slice(0, 4).map((item) => text(item, 100)) : [],
+    excludedQuestions: Array.isArray(value.excludedQuestions) ? value.excludedQuestions.filter((item) => typeof item === "string" && item.trim()).slice(-60).map((item) => item.trim().slice(0, 1500)) : [],
+    randomSeed: text(value.randomSeed || randomUUID(), 80),
     duration: [10, 20, 30].includes(value.duration) ? value.duration : 20,
     mode: value.mode === "placement" ? "placement" : "practice",
   };
 }
 async function primaryInterviewQuestion(config, turns, generate = structuredCompletion, context = {}, options = {}) {
   const question = await generate("Act as a professional interviewer. Generate ONE concise relevant next question in {question,focus,category,topic,difficulty,isFollowUp}. Ask exactly one question, never teach or reveal the answer. React to the candidate's previous answer, probe missing details, avoid duplicates, do not praise or reveal answers. For a weak evaluation, probe or clarify the same concept and simplify. For a strong evaluation, deepen with a tradeoff, edge case or application. Avoid close paraphrases of recent questions. Adapt difficulty reasonably. Technical interviews probe reasoning; behavioral interviews use STAR; mixed interviews balance both. Follow the selected role, experience and focus areas.", {
-      config, context, topicsCovered: [...new Set(turns.map((turn) => turn.focus))], recentConversation: turns.slice(-6).map(({ question, transcript, answerEvaluation }) => ({ question, transcript, answerEvaluation })), askedQuestions: turns.map((turn) => turn.question).slice(-20),
+      config, context, topicsCovered: [...new Set(turns.map((turn) => turn.focus))], recentConversation: turns.slice(-6).map(({ question, transcript, answerEvaluation }) => ({ question, transcript, answerEvaluation })), askedQuestions: [...(config.excludedQuestions || []), ...turns.map((turn) => turn.question)].slice(-60), randomSeed: config.randomSeed,
     }, (value) => ({ question: text(value.question, 1500), focus: text(value.focus, 160), difficulty: ["easy","medium","hard"].includes(value.difficulty) ? value.difficulty : config.difficulty, category: text(value.category || config.interviewType || "Mixed", 160), topic: text(value.topic || value.focus, 160), isFollowUp: value.isFollowUp === true, source: "llm" }), { timeoutMs: 20000, retries: 1, schema: questionSchema, ...options });
-    if (turns.some((turn) => similarQuestion(turn.question, question.question))) throw aiError("AI_INVALID_RESPONSE", "Gemini repeated a question. Your answer is preserved; please retry.");
+    if (!turns.length && /\bclosure\b/i.test(question.question)) throw aiError("AI_INVALID_RESPONSE", "The opening question was too narrow. Generate a fresh role-relevant opener.");
+    if ([...(config.excludedQuestions || []), ...turns.map((turn) => turn.question)].some((previous) => similarQuestion(previous, question.question))) throw aiError("AI_INVALID_RESPONSE", "Gemini repeated a question. Your answer is preserved; please retry.");
     return question;
 }
 export async function nextInterviewQuestion(config, turns, generate = structuredCompletion, context = {}, options = {}) {

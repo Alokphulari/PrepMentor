@@ -45,9 +45,22 @@ export async function mongoRepository() {
         }]));
         return {
           ...safeRepository,
-          createBattle: async (battle) => { await battleCollection.insertOne({ ...battle }); return battle; },
+          createBattle: async (battle) => { await battleCollection.insertOne({ ...battle, version: 0, updatedAt: new Date().toISOString() }); return battle; },
           findBattle: async (code) => battleCollection.findOne({ code }, { projection: { _id: 0 } }),
           updateBattle: async (code, battle) => { await battleCollection.replaceOne({ code }, { ...battle }); return battle; },
+          mutateBattle: async (code, updater) => {
+            for (let attempt = 0; attempt < 8; attempt += 1) {
+              const current = await battleCollection.findOne({ code }, { projection: { _id: 0 } });
+              if (!current) return null;
+              const updates = updater(current);
+              if (!updates) return current;
+              const version = Number.isInteger(current.version) ? current.version : 0;
+              const next = { ...current, ...updates, version: version + 1, updatedAt: new Date().toISOString() };
+              const result = await battleCollection.replaceOne({ code, $or: [{ version }, { version: { $exists: false } }] }, next);
+              if (result.modifiedCount) return next;
+            }
+            throw Object.assign(new Error("This battle changed during the request. Please retry."), { status: 409 });
+          },
           ping: () => db.command({ ping: 1 }),
         };
       } catch { await client.close(); connection = undefined; throw Object.assign(new Error("MongoDB is unavailable. Check the server database configuration."), { status: 503 }); }

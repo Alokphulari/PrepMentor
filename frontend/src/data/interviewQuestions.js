@@ -31,6 +31,10 @@ const promptAngles = [
   "Explain the trade-offs you would discuss with your team.",
   "Describe how you would validate that your approach worked.",
   "Include one failure mode and how you would handle it.",
+  "Start with your assumptions, then explain how you would test them.",
+  "Compare the simplest safe solution with the solution you would ship at scale.",
+  "Explain what could go wrong and how you would recover.",
+  "Connect the answer to a realistic placement-level project.",
 ];
 
 const interviewContexts = [
@@ -40,6 +44,10 @@ const interviewContexts = [
   "Frame the response for an entry-level hiring panel.",
   "Include the signal or metric you would monitor afterward.",
   "State the first clarifying question you would ask before deciding.",
+  "Assume the interviewer challenges your first proposal.",
+  "Consider a measurable success criterion and a rollback plan.",
+  "Account for security, correctness, and maintainability.",
+  "Explain how you would communicate the decision to a teammate.",
 ];
 
 function shuffle(values) {

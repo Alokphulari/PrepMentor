@@ -1,5 +1,5 @@
 ﻿import { findUserById } from "./userStore.js";
-import { performanceEvidence, localPerformanceAnalysis } from "../../frontend/src/utils/performanceAnalysis.js";
+import { performanceEvidence, localPerformanceAnalysis } from "./performanceAnalysisLocal.js";
 import { interviewCompletion } from "./ai/interviewProvider.js";
 import { withInterviewFallback } from "../services/interviewAIService.js";
 import { text, list } from "./ai/structuredOutput.js";

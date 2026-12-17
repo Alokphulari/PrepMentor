@@ -12,7 +12,7 @@ export function measuredWeakTopics(history = []) {
     if (entry.evidenceType === "self-reported") continue;
     for (const item of entry.topicPerformance || []) if (!latest.has(item.topic)) latest.set(item.topic, item.percentage);
   }
-  return [...latest].filter(([, score]) => Number.isFinite(score) && score < 80).map(([topic, score]) => ({ topic, score })).sort((a, b) => a.score - b.score).slice(0, 10);
+  return [...latest].filter(([, score]) => Number.isFinite(score) && score < 60).map(([topic, score]) => ({ topic, score })).sort((a, b) => a.score - b.score).slice(0, 10);
 }
 const pending = new Map();
 export function personalizedPlan(userId, kind, refresh = false) {

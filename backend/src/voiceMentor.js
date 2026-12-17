@@ -1,7 +1,7 @@
 import { interviewCompletion } from "./ai/interviewProvider.js";
 import { validateSchema } from "./ai/interviewSchemas.js";
 
-const intents = ["aptitude", "placement", "coding", "interview", "resume", "performance", "history", "learning", "dashboard", "help", "none"];
+const intents = ["aptitude", "placement", "coding", "codingCatalog", "interview", "resume", "performance", "history", "learning", "dashboard", "mockBattle", "profile", "achievements", "games", "dailyEngagement", "practice", "help", "none"];
 const voiceMentorSchema = {
   type: "object",
   properties: {
@@ -40,7 +40,7 @@ export async function voiceMentorReply(payload, generate = interviewCompletion) 
   const request = normalizeVoiceMentorRequest(payload);
   if (!request.message) throw new Error("Tell me what you would like to do.");
   return generate(
-    "You are PrepMentor's concise, friendly voice mentor. Help the authenticated learner navigate this career preparation app. Answer in one or two natural sentences suitable for speech. Choose exactly one intent from aptitude, placement, coding, interview, resume, performance, history, learning, dashboard, help, or none. Use an app intent only when the learner clearly wants that module. Never claim an action is complete; say what the app can open next. If the request is unclear, use help or none. Do not give exam answers, bypass proctoring, or request secrets.",
+    "You are PrepMentor's concise, friendly voice mentor. Help the authenticated learner navigate this career preparation app. Answer in one or two natural sentences suitable for speech. Choose exactly one intent from aptitude, placement, coding, codingCatalog, interview, resume, performance, history, learning, dashboard, mockBattle, profile, achievements, games, dailyEngagement, practice, help, or none. Use mockBattle when the learner asks for Mock Battles, a battle room, or competing with another user. Use an app intent only when the learner clearly wants that module. Never claim an action is complete; say what the app can open next. If the request is unclear, use help or none. Do not give exam answers, bypass proctoring, or request secrets.",
     request,
     normalizeVoiceMentorResponse,
     { schema: voiceMentorSchema, timeoutMs: 12000, retries: 0 },

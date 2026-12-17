@@ -3,7 +3,7 @@ import { setTimeout as delay } from "node:timers/promises";
 import { findUserById, mutateUser } from "./userStore.js";
 import { DEFAULT_PLACEMENT_STATE, validatePlacementState } from "./placement.js";
 import { withSessionLock } from "./interviewSessions.js";
-import { EXECUTION_LANGUAGES } from "../../frontend/src/utils/executionLanguages.js";
+import { EXECUTION_LANGUAGES } from "./executionLanguages.js";
 
 const languages = EXECUTION_LANGUAGES;
 const problems = [
