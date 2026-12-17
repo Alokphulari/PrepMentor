@@ -12,6 +12,8 @@ import { speechConfigured, synthesizeSpeech, transcribeSpeech } from "../src/spe
 import { geminiMock } from "./helpers/geminiMock.js";
 
 test("bank coverage, unique IDs, fields and adaptive role/focus selection", () => {
+  assert.ok(questionBank.length >= 1000 && questionBank.length <= 1500);
+  assert.ok(questionBank.filter((item) => ["medium", "hard"].includes(item.difficulty)).length >= 1000);
   const minimums = { Frontend: 20, JavaScript: 20, React: 20, HTML: 8, CSS: 7, MERN: 20, "Node.js": 8, Express: 7, MongoDB: 15, DBMS: 15, OOP: 15, "Operating Systems": 10, "Computer Networks": 10, HR: 10, Behavioral: 10, Project: 15, "Problem Solving": 10 };
   for (const [category, count] of Object.entries(minimums)) assert.ok(questionBank.filter((item) => item.category === category).length >= count, category);
   assert.equal(new Set(questionBank.map((item) => item.id)).size, questionBank.length);
@@ -24,6 +26,9 @@ test("bank coverage, unique IDs, fields and adaptive role/focus selection", () =
   const first = generateQuestion(config);
   assert.equal(first.category, "React");
   assert.equal(first.difficulty, "medium");
+  assert.doesNotMatch(first.question, /\bclosure\b/i);
+  const another = generateQuestion(config);
+  assert.notEqual(another.question, first.question);
   const strong = generateQuestion(config, [{ ...first, answerEvaluation: { score: 90 } }]);
   assert.equal(strong.difficulty, "hard");
   const weak = generateQuestion(config, [{ ...first, answerEvaluation: { score: 20 } }]);

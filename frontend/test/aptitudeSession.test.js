@@ -1,9 +1,22 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { getAptitudeSession, normalizeAptitudeProgress, normalizeGeneratedAptitudeQuestions, normalizePlacementAptitudeSession, validateAptitudeQuestionBank } from "../src/utils/aptitudeSession.js";
+import { placementAptitudeQuestions } from "../src/data/placementAptitudeQuestions.js";
+import { selectUniqueAptitudeQuestions, validatePlacementAptitudeBank } from "../src/utils/aptitudeQuestionBank.js";
 
 test("aptitude question bank contains valid five-question sessions", () => {
   assert.deepEqual(validateAptitudeQuestionBank(), []);
+});
+
+test("placement bank contains 1,200 valid medium-to-hard questions", () => {
+  assert.deepEqual(validatePlacementAptitudeBank(), []);
+  const allQuestions = Object.values(placementAptitudeQuestions).flat();
+  assert.equal(allQuestions.length, 1200);
+  assert.equal(new Set(allQuestions.map((item) => item.question)).size, 1200);
+  const first = selectUniqueAptitudeQuestions({ category: "quantitative", difficulty: "medium", count: 30 });
+  const second = selectUniqueAptitudeQuestions({ category: "quantitative", difficulty: "medium", count: 30, usedIds: first.usedIds });
+  assert.equal(first.questions.length, 30);
+  assert.equal(second.questions.filter((item) => first.questions.some((previous) => previous.id === item.id)).length, 0);
 });
 
 test("aptitude progress restoration bounds indexes, time, and answers", () => {

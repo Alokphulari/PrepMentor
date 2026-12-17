@@ -2,6 +2,7 @@ import { hasRemoteApi } from "../services/api";
 import { authorizedRequest } from "../services/authService";
 import { useEffect, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
+import { useSearchParams } from "react-router-dom";
 import { useAuth } from "../context/AuthContext";
 import { usePlacement } from "../context/PlacementContext";
 import { addHistoryEntry } from "../services/history";
@@ -9,10 +10,14 @@ import { markDailyQuestionActivity } from "../services/dailyActivity";
 import { getAssessmentPercentage, getMinimumCorrectAnswers, hasPassedAssessment } from "../utils/assessmentRules";
 import { normalizePlacementAptitudeSession, PLACEMENT_APTITUDE_SESSION_KEY } from "../utils/aptitudeSession";
 import { getAccountStorageKey, readStorage, writeStorage } from "../utils/storage";
-import { generatePlacementAptitudeQuestions } from "../utils/offlineQuestionGenerator";
+import { generateCompanyPlacementQuestions, generatePlacementAptitudeQuestions } from "../utils/offlineQuestionGenerator";
 import CareerRoadmap from "../components/CareerRoadmap";
 import ProctoredAssessment from "../components/ProctoredAssessment";
 import AptitudeQuestionPalette from "../components/AptitudeQuestionPalette";
+import PlacementTimer from "../components/PlacementTimer";
+import { getCompanyTrack } from "../data/companyPlacementTracks";
+import { companyRoundKey, completeCompanyStage } from "../utils/companyPlacementProgress";
+import { getCompanyRoundMinutes, getPlacementMinutes } from "../utils/placementTiming";
 
 const QUESTIONS = {
   easy: [
@@ -110,8 +115,10 @@ const QUESTIONS = {
   ],
 };
 
-function getPlacementFallback(level, count = 30) {
-  return generatePlacementAptitudeQuestions({ difficulty: level, count });
+function getPlacementFallback(level, count = 30, companyId = "") {
+  return companyId
+    ? generateCompanyPlacementQuestions({ companyId, roundTitle: getCompanyTrack(companyId)?.process?.[0]?.title, difficulty: level, count, seed: `company-${companyId}-${level}` })
+    : generatePlacementAptitudeQuestions({ difficulty: level, count, seed: undefined });
 }
 
 function getFirstAvailableLevel(placementState) {
@@ -134,8 +141,19 @@ function clearSavedSession(storageKey) {
   }
 }
 
+function getFreshPlacementSession(value, expectedLevel, durationMinutes) {
+  const session = normalizePlacementAptitudeSession(value, expectedLevel);
+  if (!session) return null;
+  const elapsed = Date.now() - session.assessmentStartedAt;
+  return elapsed >= Math.max(1, durationMinutes) * 60 * 1000 ? null : session;
+}
+
 export default function PlacementAptitude() {
   const navigate = useNavigate();
+  const [searchParams] = useSearchParams();
+  const company = getCompanyTrack(searchParams.get("company"));
+  const companyAssessment = Boolean(company);
+  const companyRoundIndex = searchParams.get("round");
   const { user } = useAuth();
 
   const {
@@ -148,9 +166,11 @@ export default function PlacementAptitude() {
 
   const availableLevel = getFirstAvailableLevel(placementState);
   const storageKey = getAccountStorageKey(PLACEMENT_APTITUDE_SESSION_KEY, user);
-  const [restoredSession] = useState(() => normalizePlacementAptitudeSession(
+  const companyRoundMinutes = company ? getCompanyRoundMinutes(company, "aptitude", 45) : getPlacementMinutes("aptitude", availableLevel);
+  const [restoredSession] = useState(() => getFreshPlacementSession(
     (hasRemoteApi && !readStorage(storageKey, null)?.serverSessionId) ? null : readStorage(storageKey, null),
     availableLevel,
+    companyRoundMinutes,
   ));
 
   /*
@@ -187,13 +207,15 @@ export default function PlacementAptitude() {
   const [generationSource, setGenerationSource] = useState(() => restoredSession?.generationSource || "curated");
 
   const [needsGeneration, setNeedsGeneration] = useState(() => !restoredSession);
+  const [assessmentStartedAt, setAssessmentStartedAt] = useState(() => restoredSession?.assessmentStartedAt || Date.now());
+  const [timedOut, setTimedOut] = useState(false);
 
   useEffect(() => {
     const status = placementState.aptitude[level];
-    if (!showResult && status !== "available") {
+    if (!companyAssessment && !showResult && status !== "available") {
       navigate("/placement", { replace: true });
     }
-  }, [level, navigate, placementState.aptitude, showResult]);
+  }, [companyAssessment, level, navigate, placementState.aptitude, showResult]);
 
   /*
    * If the user refreshes before starting anything,
@@ -202,9 +224,9 @@ export default function PlacementAptitude() {
    * BUT don't change the level while a result screen is being shown.
    */
   useEffect(() => {
-    if (!needsGeneration || showResult || placementState.aptitude[level] !== "available") return undefined;
+    if (!needsGeneration || showResult || (!companyAssessment && placementState.aptitude[level] !== "available")) return undefined;
     let active = true;
-    (hasRemoteApi ? authorizedRequest("/api/placement/aptitude/start", { method: "POST", body: JSON.stringify({ level }) }) : Promise.resolve({ questions: getPlacementFallback(level), source: "curated-fallback" }))
+    (hasRemoteApi && !companyAssessment ? authorizedRequest("/api/placement/aptitude/start", { method: "POST", body: JSON.stringify({ level, companyId: company?.id }) }) : Promise.resolve({ questions: getPlacementFallback(level, 30, company?.id), source: "company-curated" }))
       .then((result) => {
         if (!active) return;
         setServerSessionId(result.id || null);
@@ -217,12 +239,14 @@ export default function PlacementAptitude() {
         setSelectedAnswer(null);
         setScore(0);
         setAnswers({});
+        setAssessmentStartedAt(Date.now());
+        setTimedOut(false);
         setNeedsGeneration(false);
       })
       .catch((error) => {
         if (!active) return;
         if (hasRemoteApi) { setSubmissionError(error.message); return; }
-        setQuestions(getPlacementFallback(level));
+        setQuestions(getPlacementFallback(level, 30, company?.id));
         setGenerationSource("curated-fallback");
         setQuestionIndex(0);
         setVisited({ 0: true });
@@ -236,7 +260,7 @@ export default function PlacementAptitude() {
     return () => {
       active = false;
     };
-  }, [level, needsGeneration, placementState.aptitude, showResult]);
+  }, [company?.id, companyAssessment, level, needsGeneration, placementState.aptitude, showResult]);
 
   useEffect(() => {
     if (loadingQuestions || needsGeneration || showResult || questions.length < 30) return;
@@ -251,8 +275,9 @@ export default function PlacementAptitude() {
       answers,
       visited,
       markedForReview,
+      assessmentStartedAt,
     });
-  }, [answers, generationSource, level, loadingQuestions, markedForReview, needsGeneration, questionIndex, questions, score, selectedAnswer, showResult, storageKey, serverSessionId, visited]);
+  }, [answers, assessmentStartedAt, generationSource, level, loadingQuestions, markedForReview, needsGeneration, questionIndex, questions, score, selectedAnswer, showResult, storageKey, serverSessionId, visited]);
 
   const currentQuestion = questions[questionIndex];
 
@@ -260,6 +285,8 @@ export default function PlacementAptitude() {
 
   const levelTitle =
     level.charAt(0).toUpperCase() + level.slice(1);
+  const companyRound = company?.rounds?.find((round) => round.id === "aptitude");
+  const assessmentTitle = company ? `${company.name} ${companyRound?.title || "Aptitude Assessment"}` : `${levelTitle} Level Aptitude Assessment`;
 
   /*
    * ----------------------------------------
@@ -267,7 +294,7 @@ export default function PlacementAptitude() {
    * ----------------------------------------
    */
   const handleSelectAnswer = (answer) => {
-    if (showResult || submitting) return;
+    if (showResult || submitting || timedOut) return;
 
     markDailyQuestionActivity();
     setSelectedAnswer(answer);
@@ -293,18 +320,18 @@ export default function PlacementAptitude() {
    * NEXT QUESTION / SUBMIT
    * ----------------------------------------
    */
-  const handleNext = async () => {
+  const handleNext = async ({ forceSubmit = false } = {}) => {
     if (submitLock.current) return;
-    if (!selectedAnswer) {
+    if (!selectedAnswer && !forceSubmit) {
       return;
     }
 
-    const finalAnswers={...answers,[questionIndex]:selectedAnswer};
+    const finalAnswers = selectedAnswer ? { ...answers, [questionIndex]: selectedAnswer } : answers;
     const isCorrect = selectedAnswer === currentQuestion.answer;
     const newScore = questions.reduce((total, question, index) => total + (finalAnswers[index] === question.answer ? 1 : 0), 0);
     setAnswers(finalAnswers);
 
-    if (!isLastQuestion) {
+    if (!isLastQuestion && !forceSubmit) {
       if (isCorrect) {
         setScore(newScore);
       }
@@ -319,7 +346,7 @@ export default function PlacementAptitude() {
     /*
      * Last question.
      */
-    if (hasRemoteApi) {
+    if (hasRemoteApi && !companyAssessment) {
       submitLock.current = true; setSubmitting(true); setSubmissionError("");
       try {
         const result = await authorizedRequest("/api/placement/aptitude/submit", { method: "POST", body: JSON.stringify({ sessionId: serverSessionId, answers: finalAnswers }) });
@@ -339,6 +366,7 @@ export default function PlacementAptitude() {
     clearSavedSession(storageKey);
 
     const passed = hasPassedAssessment(finalScore, questions.length);
+    if (companyAssessment && passed) completeCompanyStage(company.id, companyRoundIndex === null ? "aptitude" : companyRoundKey(companyRoundIndex));
 
     const groups=new Map();
     questions.forEach((question,index)=>{if(finalAnswers[index]===undefined)return;const topic=question.topic||"Aptitude";const item=groups.get(topic)||{topic,correct:0,total:0};item.total++;if(finalAnswers[index]===question.answer)item.correct++;groups.set(topic,item);});
@@ -434,7 +462,9 @@ export default function PlacementAptitude() {
     setQuestionIndex(0);
     setSelectedAnswer(null);
     setScore(0);
-        setAnswers({});
+    setAnswers({});
+    setAssessmentStartedAt(Date.now());
+    setTimedOut(false);
     setVisited({ 0: true });
     setMarkedForReview({});
     setLastResult(null);
@@ -489,7 +519,7 @@ export default function PlacementAptitude() {
             </div>
 
             <p style={styles.resultSubtitle}>
-              {levelTitle} Aptitude Assessment
+              {assessmentTitle}
             </p>
 
             <div style={styles.scoreBox}>
@@ -507,10 +537,8 @@ export default function PlacementAptitude() {
                 <strong>Great job!</strong>
 
                 <p>
-                  You passed the {level} aptitude level.
-                  {level !== "hard"
-                    ? " The next level is now ready."
-                    : " You have completed all aptitude levels."}
+                  {company ? "You passed this company assessment section." : `You passed the ${level} aptitude level.`}
+                  {level !== "hard" ? " The next section is now ready." : " You have completed the aptitude round."}
                 </p>
               </div>
             ) : (
@@ -529,11 +557,9 @@ export default function PlacementAptitude() {
               style={styles.primaryButton}
             >
               {lastResult.passed
-                ? level === "hard"
+                  ? level === "hard"
                   ? "Continue to Placement"
-                  : `Continue to ${
-                      level === "easy" ? "Medium" : "Hard"
-                    } Level`
+                  : company ? "Continue company assessment" : `Continue to ${level === "easy" ? "Medium" : "Hard"} Level`
                 : "Review Weak Areas"}
             </button>
 
@@ -549,7 +575,7 @@ export default function PlacementAptitude() {
   }
 
   if (loadingQuestions) {
-    return <div className="flex min-h-[60vh] items-center justify-center"><div className="text-center"><div className="mx-auto h-10 w-10 animate-spin rounded-full border-4 border-indigo-200 border-t-indigo-600" role="status" aria-label="Generating Placement aptitude questions"/><h1 className="mt-5 text-xl font-bold">Preparing 30 {level} questions</h1><p className="mt-2 text-sm text-gray-500">Building a fresh Placement assessment for this level…</p></div></div>;
+    return <div className="flex min-h-[60vh] items-center justify-center"><div className="text-center"><div className="mx-auto h-10 w-10 animate-spin rounded-full border-4 border-indigo-200 border-t-indigo-600" role="status" aria-label="Generating Placement aptitude questions"/><h1 className="mt-5 text-xl font-bold">Preparing {company ? `${company.name} ${companyRound?.title || "assessment"}` : `30 ${level} questions`}</h1><p className="mt-2 text-sm text-gray-500">Building your timed company assessment…</p></div></div>;
   }
 
   /*
@@ -565,7 +591,7 @@ export default function PlacementAptitude() {
   const progress = questions.length ? (attemptedCount / questions.length) * 100 : 0;
 
   return (
-    <ProctoredAssessment title={`Placement ${levelTitle} aptitude`}>
+    <ProctoredAssessment title={company ? `${company.name} ${companyRound?.title || "aptitude"}` : `Placement ${levelTitle} aptitude`}>
       <div className="placement-aptitude" style={styles.page}>
 
       <div style={styles.container}>
@@ -594,12 +620,12 @@ export default function PlacementAptitude() {
             </div>
 
             <h1 style={styles.title}>
-              {levelTitle} Level
+              {company ? companyRound?.title || "Company Aptitude Assessment" : `${levelTitle} Level`}
             </h1>
 
             <p style={styles.subtitle}>
               Complete all {questions.length} questions to continue your
-              placement journey. Source: {generationSource === "server-curated" ? "server-scored curated assessment" : generationSource === "llm" ? "LLM generated" : "curated fallback"}.
+              placement journey. {company ? `${company.name} simulation: ${company.aptitude}. ` : ""}Source: {generationSource === "server-curated" ? "server-scored curated assessment" : generationSource === "llm" ? "LLM generated" : "curated fallback"}.
             </p>
           </div>
 
@@ -620,9 +646,21 @@ export default function PlacementAptitude() {
               </strong>
             </div>
 
-            <div style={styles.levelBadge}>
-              {levelTitle}
+              <div style={styles.levelBadge}>
+              {company ? "Company round" : levelTitle}
             </div>
+
+            <PlacementTimer
+              minutes={company ? getCompanyRoundMinutes(company, "aptitude", 45) : getPlacementMinutes("aptitude", level)}
+              startedAt={assessmentStartedAt}
+              onExpired={() => {
+                if (!timedOut && !showResult) {
+                  setTimedOut(true);
+                  clearSavedSession(storageKey);
+                  handleNext({ forceSubmit: true });
+                }
+              }}
+            />
 
           </div>
 
@@ -668,6 +706,7 @@ export default function PlacementAptitude() {
                 return (
                   <button
                     key={`${level}-${questionIndex}-${index}`}
+                    disabled={timedOut || submitting}
                     onClick={() =>
                       handleSelectAnswer(option)
                     }

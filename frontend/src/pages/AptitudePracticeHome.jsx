@@ -5,10 +5,12 @@ import { useAuth } from "../context/AuthContext";
 import { aptitudeCategories } from "../data/aptitudeQuestions";
 import { generateAptitudeSession } from "../services/questionService";
 import { APTITUDE_SESSION_KEY } from "../utils/aptitudeSession";
-import { getAccountStorageKey } from "../utils/storage";
+import { selectUniqueAptitudeQuestions } from "../utils/aptitudeQuestionBank";
+import { getAccountStorageKey, readStorage, writeStorage } from "../utils/storage";
 
 const icons = { quantitative: Calculator, logical: Brain, verbal: Languages };
 const difficultyNotes = { easy: "Build accuracy", medium: "Interview standard", hard: "Stretch your reasoning" };
+const APTITUDE_USED_QUESTION_KEY = "prepmentor_aptitude_used_question_ids";
 
 function AptitudePracticeHome() {
   const navigate = useNavigate();
@@ -23,7 +25,16 @@ function AptitudePracticeHome() {
     setLoading(true);
     setError("");
     try {
-      const generated = await generateAptitudeSession({ category, difficulty, count: questionCount });
+      let generated;
+      if (["medium", "hard"].includes(difficulty)) {
+        const usageKey = getAccountStorageKey(APTITUDE_USED_QUESTION_KEY, user);
+        const usage = readStorage(usageKey, {});
+        const selected = selectUniqueAptitudeQuestions({ category, difficulty, count: questionCount, usedIds: usage[`${category}:${difficulty}`] });
+        generated = { questions: selected.questions, source: "placement-curated-bank" };
+        writeStorage(usageKey, { ...usage, [selected.key]: selected.usedIds });
+      } else {
+        generated = await generateAptitudeSession({ category, difficulty, count: questionCount });
+      }
       const session = { sessionId: crypto.randomUUID(), category, difficulty, questionCount, generatedQuestions: generated.questions, generationSource: generated.source };
       try {
         sessionStorage.setItem(getAccountStorageKey(APTITUDE_SESSION_KEY, user), JSON.stringify(session));

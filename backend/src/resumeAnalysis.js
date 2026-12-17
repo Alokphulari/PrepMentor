@@ -38,24 +38,57 @@ export function validateResumeUpload(value) {
   if (!type) throw new Error("File content, extension and MIME type must match PDF or DOCX.");
   return { buffer, fileName, type };
 }
+
+async function parseDocument(file) {
+  const buffer = Buffer.from(file.buffer);
+  if (file.type === "pdf") {
+    const { PDFParse } = await import("pdf-parse");
+    const parser = new PDFParse({ data: new Uint8Array(buffer), isEvalSupported: false });
+    try { return (await parser.getText()).text; } finally { await parser.destroy(); }
+  }
+  const mammoth = await import("mammoth");
+  return (await mammoth.extractRawText({ buffer })).value;
+}
+
 export function extractResumeText(file) {
   if (activeParsers >= 2) return Promise.reject(Object.assign(new Error("Document processing is busy. Please try again shortly."), { status: 429 }));
   return new Promise((resolve, reject) => {
     // Only this trusted parser module runs locally. Documents are data, and no
     // candidate code, document scripts, user paths or shell commands are executed.
     // A process isolates native PDF-library crashes seen in Windows worker threads.
-    const worker = fork(new URL("./documentWorker.js", import.meta.url), [], {
-      execArgv: ["--max-old-space-size=128"], windowsHide: true, serialization: "advanced",
-      stdio: ["ignore", "ignore", "ignore", "ipc"],
-      env: Object.fromEntries(["SystemRoot", "PATH", "TEMP", "TMP"].filter((key) => process.env[key]).map((key) => [key, process.env[key]])),
-    });
     activeParsers += 1;
+    let worker;
     let received = false;
-    const timeout = setTimeout(() => { worker.kill(); reject(new Error("Document extraction timed out.")); }, 15000);
-    worker.once("message", (result) => { received = true; result.error ? reject(new Error(result.error)) : resolve(result.text); });
-    worker.once("error", () => { clearTimeout(timeout); reject(new Error("Unable to extract document text.")); });
-    worker.once("close", (code) => { activeParsers -= 1; clearTimeout(timeout); if (code !== 0 || !received) reject(new Error("Document extraction could not finish.")); });
-    worker.send(file);
+    let finished = false;
+    const timeout = setTimeout(() => { if (worker) worker.kill(); finish(() => reject(new Error("Document extraction timed out."))); }, 15000);
+    const finish = (callback) => {
+      if (finished) return;
+      finished = true;
+      activeParsers -= 1;
+      clearTimeout(timeout);
+      callback();
+    };
+    try {
+      worker = fork(new URL("./documentWorker.js", import.meta.url), [], {
+        execArgv: ["--max-old-space-size=128"], windowsHide: true, serialization: "advanced",
+        stdio: ["ignore", "ignore", "ignore", "ipc"],
+        env: Object.fromEntries(["SystemRoot", "PATH", "TEMP", "TMP"].filter((key) => process.env[key]).map((key) => [key, process.env[key]])),
+      });
+      worker.once("message", (result) => { received = true; finish(() => result.error ? reject(new Error(result.error)) : resolve(result.text)); });
+      worker.once("error", () => finish(() => reject(new Error("Unable to extract document text."))));
+      worker.once("close", (code) => { if (!received) finish(() => { if (code !== 0) reject(new Error("Document extraction could not finish.")); }); });
+      worker.send(file);
+    } catch (error) {
+      if (error?.code !== "EPERM") {
+        finish(() => reject(error));
+        return;
+      }
+      // Some restricted Windows hosts disallow child-process creation. Keep the
+      // same parser and input validation, but degrade to an in-process parse.
+      parseDocument(file)
+        .then((text) => finish(() => resolve(text)))
+        .catch((parseError) => finish(() => reject(parseError)));
+    }
   });
 }
 export function validateResumeAnalysis(value) {

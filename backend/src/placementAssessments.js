@@ -1,20 +1,21 @@
 ﻿import { randomUUID } from "node:crypto";
 import { findUserById, mutateUser } from "./userStore.js";
 import { DEFAULT_PLACEMENT_STATE, validatePlacementState } from "./placement.js";
-import { generatePlacementAptitudeQuestions } from "../../frontend/src/utils/offlineQuestionGenerator.js";
+import { generatePlacementAptitudeQuestions } from "./placementQuestionGenerator.js";
 const levels = ["easy", "medium", "hard"];
 function allowed(state, level) {
   validatePlacementState(state);
   if (!levels.includes(level) || state.aptitude[level] !== "available") throw Object.assign(new Error("This aptitude level is locked or requires a retake."), { status: 403 });
 }
-const publicSession = ({ id, level, questions, expiresAt }) => ({ id, level, expiresAt, source: "server-curated", questions: questions.map(({ answer: _answer, ...question }) => question) });
+const publicSession = ({ id, level, companyId, questions, expiresAt }) => ({ id, level, companyId, expiresAt, source: "server-curated", questions: questions.map(({ answer: _answer, ...question }) => question) });
 export async function startAptitude(userId, value) {
   const user = await mutateUser(userId, (current) => {
     const state = current.placementState || DEFAULT_PLACEMENT_STATE;
     allowed(state, value.level);
+    const companyId = typeof value.companyId === "string" ? value.companyId.slice(0, 40) : "";
     const existing = current.aptitudeSession;
-    if (existing?.level === value.level && !existing.completed && Date.parse(existing.expiresAt) > Date.now()) return {};
-    return { aptitudeSession: { id: randomUUID(), level: value.level, expiresAt: new Date(Date.now() + 2 * 60 * 60 * 1000).toISOString(), questions: generatePlacementAptitudeQuestions({ difficulty: value.level, count: 30 }) } };
+    if (existing?.level === value.level && existing?.companyId === companyId && !existing.completed && Date.parse(existing.expiresAt) > Date.now()) return {};
+    return { aptitudeSession: { id: randomUUID(), level: value.level, companyId, expiresAt: new Date(Date.now() + 2 * 60 * 60 * 1000).toISOString(), questions: generatePlacementAptitudeQuestions({ difficulty: value.level, count: 30, seed: companyId ? `company-${companyId}-${value.level}` : undefined }) } };
   });
   return publicSession(user.aptitudeSession);
 }

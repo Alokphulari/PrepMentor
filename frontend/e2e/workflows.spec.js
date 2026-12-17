@@ -59,6 +59,17 @@ test("dashboard shows honest baseline and resume builder retains upload", async 
   await expect(page.getByRole("button", { name: "Upload and analyze" })).toBeDisabled();
   await expect(page.getByRole("button", { name: "Save draft" })).toBeVisible();
 });
+
+test("coding practice exposes the LeetCode section with filters and local progress", async ({ page }) => {
+  await page.goto("/coding-interview");
+  await expect(page.getByRole("heading", { name: "LeetCode practice" })).toBeVisible();
+  await expect(page.getByText("500 public algorithm questions", { exact: false })).toBeVisible();
+  await page.getByRole("textbox", { name: "Search LeetCode questions" }).fill("Running Sum");
+  const row = page.getByRole("article").filter({ hasText: "Running Sum of 1d Array" });
+  await expect(row).toBeVisible();
+  await row.getByRole("combobox", { name: "Status for Running Sum of 1d Array" }).selectOption("completed");
+  await expect(row.locator("span.font-bold.text-emerald-600")).toHaveText("Completed");
+});
 test("coding outage shows an error without a score or progress", async ({ page }) => {
   await page.route("**/api/code/submit", (route) => route.fulfill({ status: 503, json: { message: "Code execution is temporarily unavailable. No score was recorded." } }));
   await page.goto("/placement/coding");
@@ -137,7 +148,7 @@ test("performance keeps actual dates, labels and newest-first attempt ordering",
 });
 test("Learning Hub keeps reference and reflection gates and refresh progress",async({page})=>{
   await page.addInitScript(()=>{if(!localStorage.getItem("prepmentor_learning_session:browser-student"))localStorage.setItem("prepmentor_learning_session:browser-student",JSON.stringify({topicPerformance:[{topic:"Data Structures",percentage:52}]}));});
-  await page.goto("/learning");
+  await page.goto("/learning/recommendations");
   await page.screenshot({path:"test-results/learning-desktop.png",fullPage:true});
   await page.getByRole("button",{name:"Switch to dark mode"}).click();
   await page.screenshot({path:"test-results/learning-desktop-dark.png",fullPage:true});
@@ -163,7 +174,7 @@ test("baseline and Learning Hub fit mobile and dark surfaces",async({page})=>{
   await page.screenshot({path:"test-results/dashboard-mobile.png",fullPage:true});
   await page.getByRole("button",{name:"Switch to dark mode"}).click();
   await page.screenshot({path:"test-results/dashboard-mobile-dark.png",fullPage:true});
-  await page.goto("/learning");
+  await page.goto("/learning/recommendations", { state: { topicPerformance: [{ topic: "Data Structures", percentage: 52 }] } });
   await expect(page.getByRole("heading",{name:"Personalized Learning Hub",exact:true})).toBeVisible();
   expect(await page.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth)).toBe(true);
 });

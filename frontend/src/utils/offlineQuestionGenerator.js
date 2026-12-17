@@ -1,4 +1,5 @@
 import { randomizeQuestions } from "./questionRandomization.js";
+import { companyQuestionProfiles } from "../data/companyQuestionProfiles.js";
 
 let generationSequence = 0;
 
@@ -180,4 +181,18 @@ export function generatePlacementAptitudeQuestions({ difficulty = "medium", coun
     seed: seed ? `${seed}-${category}` : undefined,
   }));
   return randomizeQuestions(questions);
+}
+
+export function generateCompanyPlacementQuestions({ companyId, roundTitle = "Company assessment", difficulty = "medium", count = 30, seed } = {}) {
+  const profile = companyQuestionProfiles[companyId] || { categories: ["quantitative", "logical", "verbal"], focus: "placement assessment" };
+  const safeCount = Math.max(1, Math.min(50, Math.round(Number(count) || 30)));
+  const baseCount = Math.floor(safeCount / profile.categories.length);
+  const remainder = safeCount % profile.categories.length;
+  const questions = profile.categories.flatMap((category, index) => generateOfflineQuestions({
+    category,
+    difficulty,
+    count: baseCount + (index < remainder ? 1 : 0),
+    seed: `${seed || "company"}-${companyId}-${roundTitle}-${category}`,
+  })).map((item) => ({ ...item, topic: `${profile.focus} · ${item.topic}` }));
+  return randomizeQuestions(questions, seededRandom(`${companyId}-${roundTitle}-${difficulty}`));
 }

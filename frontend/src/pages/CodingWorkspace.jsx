@@ -1,10 +1,12 @@
 import CodeReview from "../components/CodeReview";
-import { useState } from "react";
-import { ArrowLeft, ArrowRight, Bookmark, CheckCircle2, ChevronRight, Code2, Layers, Lightbulb, Search } from "lucide-react";
+import { useMemo, useState } from "react";
+import { ArrowLeft, ArrowRight, Bookmark, CheckCircle2, ChevronRight, Code2, ExternalLink, Layers, Lightbulb, Search } from "lucide-react";
 import { Link } from "react-router-dom";
 import { useAuth } from "../context/AuthContext";
 import { dsaProblems, dsaTopics } from "../data/dsaRoadmap";
 import { filterDsaProblems, normalizeDsaProgress } from "../utils/dsaProgress";
+import { filterLeetCodeQuestions, normalizeLeetCodeProgress } from "../utils/leetcodeProgress";
+import { leetcodeQuestions, leetcodeTopics } from "../data/leetcodeQuestions";
 import { CODING_LANGUAGES, getStarterCode } from "../utils/codingLanguages";
 import { getAccountStorageKey, readStorage, writeStorage } from "../utils/storage";
 import CodeAssessmentWorkspace from "../components/CodeAssessmentWorkspace";
@@ -77,7 +79,39 @@ function DsaWorkspace({ storageKey }) {
         </>}
       </main>
     </div>
+    <LeetCodeSection storageKey={`${storageKey}:leetcode`} />
   </div>;
+}
+
+function LeetCodeSection({ storageKey }) {
+  const [progress, setProgress] = useState(() => normalizeLeetCodeProgress(readStorage(storageKey, null)));
+  const [query, setQuery] = useState("");
+  const [difficulty, setDifficulty] = useState("All");
+  const [topic, setTopic] = useState("All");
+  const [status, setStatus] = useState("All");
+  const [page, setPage] = useState(0);
+  const pageSize = 20;
+  const filtered = useMemo(() => filterLeetCodeQuestions({ query, difficulty, topic, status, entries: progress.entries }), [difficulty, progress.entries, query, status, topic]);
+  const visible = filtered.slice(page * pageSize, (page + 1) * pageSize);
+  const completed = leetcodeQuestions.filter((question) => progress.entries[question.number]?.status === "completed").length;
+
+  const update = (number, changes) => {
+    const next = { ...progress, entries: { ...progress.entries, [number]: { ...progress.entries[number], ...changes } } };
+    setProgress(next);
+    writeStorage(storageKey, next);
+  };
+  const resetPage = (setter) => (event) => { setter(event.target.value); setPage(0); };
+
+  return <section className="surface-card overflow-hidden rounded-3xl" aria-labelledby="leetcode-heading">
+    <div className="border-b border-gray-100 bg-gradient-to-r from-orange-50 via-white to-amber-50 p-6 dark:border-gray-800 dark:from-orange-950/30 dark:via-gray-900 dark:to-amber-950/20 sm:p-8">
+      <div className="flex flex-col justify-between gap-5 lg:flex-row lg:items-end"><div><p className="text-xs font-black uppercase tracking-[0.2em] text-orange-600 dark:text-orange-300">Interview classics</p><h2 id="leetcode-heading" className="mt-2 text-2xl font-black sm:text-3xl">LeetCode practice</h2><p className="mt-2 max-w-2xl text-sm leading-6 text-gray-600 dark:text-gray-300">A separate collection of 500 public algorithm questions. Track your study status here, then open the official problem page when you are ready to code.</p></div><div className="shrink-0 rounded-2xl bg-white/80 px-4 py-3 text-sm font-bold text-orange-700 shadow-sm dark:bg-gray-900/70 dark:text-orange-200"><span>{completed} / {leetcodeQuestions.length}</span><span className="ml-2 font-medium text-gray-500 dark:text-gray-400">completed</span></div></div>
+    </div>
+    <div className="border-b border-gray-100 p-5 dark:border-gray-800"><div className="grid gap-3 lg:grid-cols-[minmax(0,1fr)_160px_180px_160px]"><label className="relative"><Search size={17} className="absolute left-3 top-3 text-gray-400"/><span className="sr-only">Search LeetCode questions</span><input value={query} onChange={resetPage(setQuery)} placeholder="Search title, number, or topic" className={`${field} w-full pl-10`}/></label><select aria-label="LeetCode difficulty" value={difficulty} onChange={resetPage(setDifficulty)} className={field}>{["All", "Easy", "Medium", "Hard"].map((value) => <option key={value}>{value === "All" ? "All difficulties" : value}</option>)}</select><select aria-label="LeetCode topic" value={topic} onChange={resetPage(setTopic)} className={field}><option value="All">All topics</option>{leetcodeTopics.map((value) => <option key={value} value={value}>{value}</option>)}</select><select aria-label="LeetCode status" value={status} onChange={resetPage(setStatus)} className={field}>{[["All", "All statuses"], ["todo", "To do"], ["in-progress", "In progress"], ["completed", "Completed"], ["bookmarked", "Bookmarked"]].map(([value, label]) => <option key={value} value={value}>{label}</option>)}</select></div><p className="mt-4 text-xs text-gray-500 dark:text-gray-400">Showing {filtered.length ? page * pageSize + 1 : 0}–{Math.min((page + 1) * pageSize, filtered.length)} of {filtered.length} matching questions</p></div>
+    <div className="divide-y divide-gray-100 dark:divide-gray-800">{visible.map((question) => { const entry = progress.entries[question.number] || {}; return <article key={question.number} className="flex flex-col gap-4 p-5 transition hover:bg-gray-50/70 dark:hover:bg-gray-800/30 sm:flex-row sm:items-center"><div className="flex min-w-0 flex-1 items-start gap-3"><span className="mt-0.5 shrink-0 font-mono text-xs font-bold text-gray-400">#{question.number}</span><div className="min-w-0"><h3 className="font-bold">{question.title}</h3><div className="mt-1 flex flex-wrap items-center gap-2 text-xs text-gray-500 dark:text-gray-400"><span>{question.topic}</span><span aria-hidden="true">·</span><span className={`rounded-full px-2 py-0.5 font-bold ${badges[question.difficulty]}`}>{question.difficulty}</span>{entry.status === "completed" && <span className="font-bold text-emerald-600">Completed</span>}</div></div></div><div className="flex shrink-0 items-center gap-2"><button type="button" aria-label={`Bookmark ${question.title}`} aria-pressed={Boolean(entry.bookmarked)} onClick={() => update(question.number, { bookmarked: !entry.bookmarked })} className="rounded-lg p-2 text-orange-600 hover:bg-orange-50 dark:hover:bg-orange-950/40"><Bookmark size={17} fill={entry.bookmarked ? "currentColor" : "none"}/></button><select aria-label={`Status for ${question.title}`} value={entry.status || "todo"} onChange={(event) => update(question.number, { status: event.target.value })} className="rounded-lg border border-gray-200 bg-white px-2 py-2 text-xs font-bold dark:border-gray-700 dark:bg-gray-900"><option value="todo">To do</option><option value="in-progress">In progress</option><option value="completed">Completed</option></select><a href={question.url} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1.5 rounded-xl bg-orange-500 px-3 py-2 text-xs font-bold text-white hover:bg-orange-600">Solve <ExternalLink size={14}/></a></div></article>; })}</div>
+    {!visible.length && <div className="p-10 text-center"><Search className="mx-auto text-gray-400"/><h3 className="mt-3 font-bold">No matching LeetCode questions</h3><p className="mt-2 text-sm text-gray-500">Try another search or clear the filters.</p></div>}
+    {filtered.length > pageSize && <nav className="flex items-center justify-between border-t border-gray-100 p-5 dark:border-gray-800"><button type="button" disabled={page === 0} onClick={() => setPage((value) => value - 1)} className="rounded-xl border border-gray-200 px-4 py-2 text-sm font-bold disabled:opacity-40 dark:border-gray-700">Previous</button><span className="text-xs font-bold text-gray-500">Page {page + 1} of {Math.ceil(filtered.length / pageSize)}</span><button type="button" disabled={(page + 1) * pageSize >= filtered.length} onClick={() => setPage((value) => value + 1)} className="rounded-xl bg-orange-500 px-4 py-2 text-sm font-bold text-white disabled:opacity-40">Next</button></nav>}
+    <p className="border-t border-gray-100 px-5 py-4 text-xs leading-5 text-gray-500 dark:border-gray-800 dark:text-gray-400">PrepMentor stores only your local checklist. Problem statements, examples, and submissions stay on LeetCode.</p>
+  </section>;
 }
 
 function ProblemWorkspace({ problem, entry, language, onLanguage, onChange, onBack, onNext, isLast }) {

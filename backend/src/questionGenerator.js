@@ -74,7 +74,10 @@ export async function generateQuestions(value) {
     error.status = 503;
     throw error;
   }
-  const questions = await structuredCompletion('Create accurate assessment content. Return {questions: [...]} with exactly the requested count. Aptitude entries require question, exactly four distinct options, answer matching one option, topic and explanation. Interview entries require question and focus. Coding entries require title, question, topic, description, constraints, example and hints.', config, (value) => validateQuestions(extractJson(JSON.stringify(value)), config));
+  const instruction = config.kind === "interview"
+    ? "Create exactly one fresh, placement-level interview question that adapts to the previous question and the candidate's previous answer. Probe a missing detail, trade-off, edge case, or concrete example from that answer; do not restart with an introduction or generic closure question. Avoid every excluded question and close paraphrase. Return {questions: [...]} with exactly the requested count. Interview entries require question and focus."
+    : "Create accurate assessment content. Return {questions: [...]} with exactly the requested count. Aptitude entries require question, exactly four distinct options, answer matching one option, topic and explanation. Coding entries require title, question, topic, description, constraints, example and hints.";
+  const questions = await structuredCompletion(instruction, config, (value) => validateQuestions(extractJson(JSON.stringify(value)), config));
   if (questions.length !== config.count) throw new Error("The model returned fewer questions than requested.");
   return { questions, source: "llm", catalogSize: config.kind === "coding" ? 1000 : null };
 }
